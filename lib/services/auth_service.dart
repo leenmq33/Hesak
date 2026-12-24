@@ -878,9 +878,7 @@ class AuthService extends ChangeNotifier {
         'createdAt': FieldValue.serverTimestamp(),
         'settings': {
           'ttsVoice': (_pendingVoice ?? HesakVoice.male).name,
-          'speechRate': 1.0,
-          'pitch': 1.0,
-          'vibrationEnabled': true,
+            'vibrationEnabled': true,
           'notificationsEnabled': true,
           'currentModeId': 'general',
         },
