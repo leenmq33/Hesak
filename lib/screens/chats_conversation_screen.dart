@@ -97,11 +97,9 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
   /// false = show only confirmed words (a deaf user should not read guesses).
   static const bool _showPendingWords = false;
 
-  /// The person's current turn: sentences said with only short pauses between
-  /// them stay in ONE card. A pause longer than [_turnGap] starts a new card.
+  /// Everything heard since the mic was turned on stays in ONE live card,
+  /// even across pauses. It becomes a message only when listening stops.
   String _turnText = '';
-  Timer? _turnTimer;
-  static const Duration _turnGap = Duration(milliseconds: 2500);
   bool _isEditingTitle = false;
 
 
@@ -157,7 +155,6 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     _playbackTimer?.cancel();
     _stopFollowingAudio();
     _demoTranscriptTimer?.cancel();
-    _turnTimer?.cancel();
     final String heardText = _heardTextNotYetAdded;
     if (heardText.isNotEmpty) {
       // Leaving the screen mid-turn: keep what was said.
@@ -201,7 +198,6 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     // Words heard but not added yet become a message first (so they are kept).
     final String heardText = _heardTextNotYetAdded;
     if (heardText.isNotEmpty) {
-      _turnTimer?.cancel();
       _turnText = '';
       _liveConfirmed = '';
       _livePending = '';
@@ -321,19 +317,14 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     });
   }
 
-  /// Starts (again) the countdown that closes the current card.
-  void _restartTurnTimer() {
-    _turnTimer?.cancel();
-    _turnTimer = Timer(_turnGap, _commitTurn);
-  }
-
-  /// The pause was long enough: the current card becomes a normal message.
+  /// Listening stopped: the live card (finished sentences + the last
+  /// confirmed words) becomes one normal message.
   void _commitTurn() {
-    _turnTimer?.cancel();
-    _turnTimer = null;
-    if (!mounted || _turnText.isEmpty) return;
-    final String text = _turnText;
+    if (!mounted) return;
+    final String text = _heardTextNotYetAdded;
     _turnText = '';
+    _liveConfirmed = '';
+    if (text.isEmpty) return;
     _addIncomingMessage(text);
   }
   /// Shows the right message for an internet failure.
@@ -400,8 +391,8 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
   Future<void> _startRealSpeechToText() async {
     try {
       await HesakSpeechToTextService.instance.start(
-        // The sentence is finished: the live line becomes a normal message.
-        // A sentence is finished: add it to the current card (same person, same turn).
+        // A sentence is finished: add it to the live card (stays open until
+        // the user stops listening).
         onText: (String text) {
           if (!mounted) return;
           setState(() {
@@ -409,7 +400,6 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
             _liveConfirmed = '';
             _livePending = '';
           });
-          _restartTurnTimer();
           if (_isAtBottom) _scrollToEnd();
         },
         // Word by word while the person is still talking.
@@ -421,7 +411,6 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
             _liveConfirmed = confirmed;
             _livePending = pending;
           });
-          _restartTurnTimer(); // still talking → keep the same card open
           if (isNew || _isAtBottom) _scrollToEnd();
         },
         onConnectionLost: () {
