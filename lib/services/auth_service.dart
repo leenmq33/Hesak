@@ -476,7 +476,20 @@ class AuthService extends ChangeNotifier {
       return const AuthResult.success();
     } on FirebaseAuthException catch (e) {
       debugPrint('🔴 [reset] ${e.code} | ${e.message}');
-      return AuthResult.failure(_arabicError(e.code));
+      return AuthResult.failure(_resetEmailError(e.code));
+    }
+  }
+
+  /// Reset only asks for the email, so an account problem is about the email
+  /// alone ("البريد الإلكتروني غير صحيح"), never "... أو كلمة المرور ...".
+  String _resetEmailError(String code) {
+    switch (code) {
+      case 'user-not-found':
+      case 'invalid-credential':
+      case 'invalid-email':
+        return 'البريد الإلكتروني غير صحيح';
+      default:
+        return _arabicError(code);
     }
   }
 

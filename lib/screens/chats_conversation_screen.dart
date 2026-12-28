@@ -158,14 +158,16 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     _stopFollowingAudio();
     _demoTranscriptTimer?.cancel();
     _turnTimer?.cancel();
-    if (_turnText.isNotEmpty) {
+    final String heardText = _heardTextNotYetAdded;
+    if (heardText.isNotEmpty) {
       // Leaving the screen mid-turn: keep what was said.
       _conversation.messages.add(ChatsMessage(
         id: 'in_${DateTime.now().microsecondsSinceEpoch}',
         kind: ChatsMessageKind.speechToText,
-        originalText: _turnText,
+        originalText: heardText,
         sentAt: DateTime.now(),
       ));
+      _conversation.markStarted();
     }
     HesakSpeechToTextService.instance.stop();
     _listeningBarsController.dispose();
@@ -179,15 +181,32 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
   // Back / leave
   // -------------------------------------------------------------------------
 
-  /// Brand-new and nothing done yet (only the start card is showing).
+  /// Brand-new and nothing sent or heard yet. Turning the mic on is NOT
+  /// enough: a conversation starts (and is saved) only with its first real
+  /// message, heard (speech -> text) or sent (text -> speech).
   bool get _isUntouchedNewConversation =>
-      !_conversation.hasStartedListening && _conversation.messages.isEmpty;
+      !_conversation.hasStartedListening &&
+      _conversation.messages.isEmpty &&
+      _heardTextNotYetAdded.isEmpty;
+
+  /// Words already heard but not added as a message yet (current turn).
+  String get _heardTextNotYetAdded =>
+      <String>[_turnText, _liveConfirmed].where((String s) => s.isNotEmpty).join(' ');
 
   /// Back arrow / phone back:
   ///   - nothing done yet, or already saved -> leave right away
   ///   - otherwise -> asks EVERY time (shared HesakConfirmDialog style):
   ///       "حفظ" = save and leave · "خروج دون حفظ" = leave · tap outside = stay
   Future<void> _handleBackPressed() async {
+    // Words heard but not added yet become a message first (so they are kept).
+    final String heardText = _heardTextNotYetAdded;
+    if (heardText.isNotEmpty) {
+      _turnTimer?.cancel();
+      _turnText = '';
+      _liveConfirmed = '';
+      _livePending = '';
+      _addIncomingMessage(heardText);
+    }
     if (_isUntouchedNewConversation || _conversation.isSaved) {
       Navigator.of(context).pop();
       return;
@@ -359,10 +378,9 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
       }
     }
     if (!mounted) return;
-    setState(() {
-      _isListening = !_isListening;
-      _conversation.markStarted(); // start time + 24h countdown begin here
-    });
+    // Only the mic changes here: the conversation starts with its first
+    // real message (see _addIncomingMessage / _sendComposerText).
+    setState(() => _isListening = !_isListening);
     if (_isListening) {
       _listeningBarsController.repeat();
       if (HesakSpeechToTextService.instance.isConnected) {
@@ -429,6 +447,7 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
   /// Adds heard speech (already turned into text) on the left.
   void _addIncomingMessage(String text) {
     setState(() {
+      _conversation.markStarted(); // First real message = the conversation starts
       _conversation.messages.add(ChatsMessage(
         id: 'in_${DateTime.now().microsecondsSinceEpoch}',
         kind: ChatsMessageKind.speechToText,
@@ -862,7 +881,8 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
 
   /// The whole page: header, messages (or start card), bottom bar.
   Widget _buildPage(BuildContext context) {
-    final bool isShowingStartCard = _isUntouchedNewConversation;
+    // Hidden while listening (the "جارٍ الاستماع…" hint shows instead).
+    final bool isShowingStartCard = _isUntouchedNewConversation && !_isListening;
 
     return PopScope(
       canPop: false,

@@ -159,15 +159,12 @@ class _SignUpFormState extends State<SignUpForm> {
           onChanged: (_) => setState(() {}),
         ),
 
-        // ---- Pink note + "نوع الصوت:" (ذكر / أنثى, picks the reading voice) ----
-        // Clear space after the email, so the pink note box doesn't stick to it.
-        // The note belongs to the voice, so it sits close to the voice row.
-        SizedBox(height: 40),
-        AuthInfoBanner('سيستخدم حِسّك الصوت الذي تختاره لقراءة رسائلك بصوت مسموع'),
-        SizedBox(height: 10),
+        // ---- "الجنس:" (ذكر / أنثى). Still picks the reading voice behind the scenes ----
+        // No note here; the voice is explained only in the settings page.
+        SizedBox(height: 18), // Same gap as above the other field labels
         Row(
           children: [
-            Text('نوع الصوت:', style: HesakTextStyles.fieldLabel),
+            Text('الجنس:', style: HesakTextStyles.fieldLabel),
             Spacer(),
             AuthVoiceToggle(
               value: _selectedVoice,
