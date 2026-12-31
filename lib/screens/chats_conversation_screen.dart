@@ -118,6 +118,11 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
   /// Demo only: fake incoming speech while listening.
   Timer? _demoTranscriptTimer;
 
+  /// Listening stops by itself after this long with no new words
+  /// (mic left on by mistake, or something stuck).
+  Timer? _silenceTimer;
+  static const Duration _silenceLimit = Duration(seconds: 20);
+
   /// Requests in progress (show loading, block repeated taps).
   bool _isSending = false;
   bool _isStartingListening = false;
@@ -155,6 +160,7 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     _playbackTimer?.cancel();
     _stopFollowingAudio();
     _demoTranscriptTimer?.cancel();
+    _silenceTimer?.cancel();
     final String heardText = _heardTextNotYetAdded;
     if (heardText.isNotEmpty) {
       // Leaving the screen mid-turn: keep what was said.
@@ -302,7 +308,29 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     setState(() => _isListening = false);
     _listeningBarsController.stop();
     _demoTranscriptTimer?.cancel();
+    _silenceTimer?.cancel();
     _stopServerSpeechToText();
+  }
+
+  /// Starts (again) the 20-second silence countdown. Called when listening
+  /// starts and every time new words arrive.
+  void _restartSilenceTimer() {
+    _silenceTimer?.cancel();
+    if (!_isListening) return;
+    _silenceTimer = Timer(_silenceLimit, _stopAfterSilence);
+  }
+
+  /// 20 seconds with no new words: stop listening (what was heard is kept
+  /// as a message, like pressing stop).
+  void _stopAfterSilence() {
+    if (!mounted || !_isListening) return;
+    _stopSpeechToText();
+    showHesakToast(
+      context,
+      'توقف الاستماع لعدم وجود كلام',
+      icon: Icons.mic_off_rounded,
+      atTop: true, // The keyboard may cover the bottom here
+    );
   }
 
   /// Stops the server stream; the live line goes away once the last text arrived.
@@ -374,6 +402,7 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     setState(() => _isListening = !_isListening);
     if (_isListening) {
       _listeningBarsController.repeat();
+      _restartSilenceTimer();
       if (HesakSpeechToTextService.instance.isConnected) {
         _startRealSpeechToText(); // Faster-Whisper on the Hesak server
       } else {
@@ -382,6 +411,7 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
     } else {
       _listeningBarsController.stop();
       _demoTranscriptTimer?.cancel();
+      _silenceTimer?.cancel();
       _stopServerSpeechToText();
     }
   }
@@ -400,6 +430,7 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
             _liveConfirmed = '';
             _livePending = '';
           });
+          _restartSilenceTimer(); // New words -> the 20 seconds start again
           if (_isAtBottom) _scrollToEnd();
         },
         // Word by word while the person is still talking.
@@ -407,6 +438,10 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
           if (!mounted) return;
           final bool isNew =
               _turnText.isEmpty && _liveConfirmed.isEmpty && _livePending.isEmpty;
+          // Only real new words count (repeated updates during silence don't).
+          final bool hasNewWords = (confirmed != _liveConfirmed || pending != _livePending) &&
+              (confirmed.isNotEmpty || pending.isNotEmpty);
+          if (hasNewWords) _restartSilenceTimer();
           setState(() {
             _liveConfirmed = confirmed;
             _livePending = pending;
@@ -435,6 +470,7 @@ class _ChatsConversationScreenState extends State<ChatsConversationScreen>
 
   /// Adds heard speech (already turned into text) on the left.
   void _addIncomingMessage(String text) {
+    _restartSilenceTimer(); // Heard speech counts as talking
     setState(() {
       _conversation.markStarted(); // First real message = the conversation starts
       _conversation.messages.add(ChatsMessage(
